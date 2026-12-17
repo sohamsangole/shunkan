@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 300" width="920" height="300" role="img" aria-label="How Shunkan works flowchart">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#84B08C" />
+    </marker>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#63636E" />
+    </marker>
+  </defs>
+
+  <!-- Outer container -->
+  <rect x="1" y="1" width="918" height="298" rx="18" fill="#0B0B0E" stroke="#222228" stroke-width="1.5" />
+
+  <!-- Subtle section caption -->
+  <text x="36" y="34" fill="#63636E" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="11" font-weight="600" letter-spacing="1.4">PASSIVE LOCKSCREEN LOOP</text>
+
+  <!-- Step 1 -->
+  <rect x="36" y="54" width="188" height="86" rx="14" fill="#131317" stroke="#26262D" stroke-width="1.2" />
+  <text x="130" y="77" text-anchor="middle" fill="#84B08C" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="10.5" font-weight="700" letter-spacing="1.2">01  SLEEP</text>
+  <text x="130" y="101" text-anchor="middle" fill="#F4F4F5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="14" font-weight="600">Screen Sleeps</text>
+  <text x="130" y="121" text-anchor="middle" fill="#9B9BA4" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="12">or app closes</text>
+
+  <!-- Arrow 1 -> 2 -->
+  <line x1="224" y1="97" x2="253" y2="97" stroke="#84B08C" stroke-width="1.6" marker-end="url(#arrow)" />
+
+  <!-- Step 2 -->
+  <rect x="256" y="54" width="188" height="86" rx="14" fill="#131317" stroke="#26262D" stroke-width="1.2" />
+  <text x="350" y="77" text-anchor="middle" fill="#84B08C" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="10.5" font-weight="700" letter-spacing="1.2">02  PREPARE</text>
+  <text x="350" y="101" text-anchor="middle" fill="#F4F4F5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="14" font-weight="600">Next Kanji Picked</text>
+  <text x="350" y="121" text-anchor="middle" fill="#9B9BA4" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="12">quietly in background</text>
+
+  <!-- Arrow 2 -> 3 -->
+  <line x1="444" y1="97" x2="473" y2="97" stroke="#84B08C" stroke-width="1.6" marker-end="url(#arrow)" />
+
+  <!-- Step 3 -->
+  <rect x="476" y="54" width="188" height="86" rx="14" fill="#131317" stroke="#26262D" stroke-width="1.2" />
+  <text x="570" y="77" text-anchor="middle" fill="#84B08C" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="10.5" font-weight="700" letter-spacing="1.2">03  WAKE</text>
+  <text x="570" y="101" text-anchor="middle" fill="#F4F4F5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="14" font-weight="600">Screen Wakes</text>
+  <text x="570" y="121" text-anchor="middle" fill="#9B9BA4" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="12">ready immediately</text>
+
+  <!-- Arrow 3 -> 4 -->
+  <line x1="664" y1="97" x2="693" y2="97" stroke="#84B08C" stroke-width="1.6" marker-end="url(#arrow)" />
+
+  <!-- Step 4 -->
+  <rect x="696" y="54" width="188" height="86" rx="14" fill="#131317" stroke="#84B08C" stroke-opacity="0.45" stroke-width="1.4" />
+  <text x="790" y="77" text-anchor="middle" fill="#84B08C" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="10.5" font-weight="700" letter-spacing="1.2">04  GLANCE</text>
+  <text x="790" y="101" text-anchor="middle" fill="#F4F4F5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="14" font-weight="600">Slow Stroke Order</text>
+  <text x="790" y="121" text-anchor="middle" fill="#9B9BA4" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="12">reading &amp; meaning</text>
+
+  <!-- Dashed optional branch down to practice modes -->
+  <path d="M 790 140 L 790 166 L 310 166 L 310 190" fill="none" stroke="#4B4B55" stroke-width="1.4" stroke-dasharray="4 4" marker-end="url(#arrow-muted)" />
+  <path d="M 610 166 L 610 190" fill="none" stroke="#4B4B55" stroke-width="1.4" stroke-dasharray="4 4" marker-end="url(#arrow-muted)" />
+
+  <rect x="396" y="156" width="128" height="20" rx="6" fill="#0B0B0E" />
+  <text x="460" y="170" text-anchor="middle" fill="#63636E" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="10.5" font-weight="600" letter-spacing="1.1">OPTIONAL PRACTICE</text>
+
+  <!-- Bottom Card 1: Stroke Studio -->
+  <rect x="180" y="194" width="260" height="74" rx="14" fill="#131317" stroke="#26262D" stroke-width="1.2" />
+  <text x="310" y="218" text-anchor="middle" fill="#84B08C" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="10.5" font-weight="700" letter-spacing="1.2">STROKE STUDIO</text>
+  <text x="310" y="241" text-anchor="middle" fill="#F4F4F5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="13.5" font-weight="500">Guided Tracing &amp; Memory Test</text>
+
+  <!-- Bottom Card 2: Reading Recall -->
+  <rect x="480" y="194" width="260" height="74" rx="14" fill="#131317" stroke="#26262D" stroke-width="1.2" />
+  <text x="610" y="218" text-anchor="middle" fill="#84B08C" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="10.5" font-weight="700" letter-spacing="1.2">READING RECALL</text>
+  <text x="610" y="241" text-anchor="middle" fill="#F4F4F5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="13.5" font-weight="500">Kanji Prompt &amp; Hiragana Input</text>
+</svg>

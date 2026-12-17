@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Shunkan</string>
+    <string name="widget_description">Displays your current lockscreen Kanji flashcard.</string>
+    <string name="wallpaper_description">Shows a Kanji flashcard on your lockscreen that refreshes when your screen turns on.</string>
+</resources>
