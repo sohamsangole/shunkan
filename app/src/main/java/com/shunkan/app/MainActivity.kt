@@ -40,6 +40,7 @@ import com.shunkan.app.data.StrokeRepository
 import com.shunkan.app.data.local.KanjiDatabase
 import com.shunkan.app.data.local.entities.KanjiEntity
 import com.shunkan.app.data.local.entities.KanjiWithExamples
+import com.shunkan.app.domain.JlptLevel
 import com.shunkan.app.domain.KanjiSelector
 import com.shunkan.app.ui.home.HomeScreen
 import com.shunkan.app.ui.onboarding.OnboardingScreen
@@ -84,17 +85,42 @@ class MainActivity : ComponentActivity() {
             var practiceKanji by remember { mutableStateOf<KanjiEntity?>(null) }
             var practiceStrokes by remember { mutableStateOf<List<String>>(emptyList()) }
             var readingKanji by remember { mutableStateOf<KanjiEntity?>(null) }
+            var availableCounts by remember { mutableStateOf<Map<JlptLevel, Int>>(emptyMap()) }
             var isSeeding by remember { mutableStateOf(false) }
             var seedError by remember { mutableStateOf<String?>(null) }
             var retryTrigger by remember { mutableIntStateOf(0) }
 
-            LaunchedEffect(prefs?.currentKanjiId, prefs?.isSeeded, retryTrigger) {
+            LaunchedEffect(prefs?.isSeeded, retryTrigger) {
+                val activePrefs = prefs ?: return@LaunchedEffect
+                if (activePrefs.isSeeded && availableCounts.isEmpty()) {
+                    availableCounts = withContext(Dispatchers.IO) {
+                        runCatching { repository.availableLevelCounts() }.getOrDefault(emptyMap())
+                    }
+                }
+            }
+
+            LaunchedEffect(prefs?.currentKanjiId, prefs?.isSeeded, prefs?.levelWeights, retryTrigger) {
                 val activePrefs = prefs ?: return@LaunchedEffect
                 isSeeding = !activePrefs.isSeeded
                 seedError = null
+
+                val activeLevels = activePrefs.levelWeights
+                    .filterValues { it > 0 }
+                    .keys
+                    .ifEmpty { activePrefs.levelWeights.keys }
+
                 val loaded = withContext(Dispatchers.IO) {
                     runCatching {
-                        val kanji = repository.ensureCurrentKanji()
+                        if (availableCounts.isEmpty()) {
+                            val counts = repository.availableLevelCounts()
+                            withContext(Dispatchers.Main) { availableCounts = counts }
+                        }
+                        var kanji = repository.ensureCurrentKanji()
+                        if (kanji != null && JlptLevel.fromString(kanji.kanji.jlpt) !in activeLevels) {
+                            repository.refreshIfDue(force = true)
+                            ShunkanWidget.updateAll(applicationContext)
+                            kanji = repository.ensureCurrentKanji()
+                        }
                         val strokes = kanji?.let { strokeRepository.strokesFor(it.kanji.character) }.orEmpty()
                         kanji to strokes
                     }.onFailure {
@@ -103,11 +129,14 @@ class MainActivity : ComponentActivity() {
                 }
                 currentKanji = loaded?.first
                 currentStrokes = loaded?.second.orEmpty()
-                if (practiceKanji == null && loaded?.first != null) {
+
+                val pKanji = practiceKanji
+                if ((pKanji == null || JlptLevel.fromString(pKanji.jlpt) !in activeLevels) && loaded?.first != null) {
                     practiceKanji = loaded.first!!.kanji
                     practiceStrokes = loaded.second
                 }
-                if (readingKanji == null && loaded?.first != null) {
+                val rKanji = readingKanji
+                if ((rKanji == null || JlptLevel.fromString(rKanji.jlpt) !in activeLevels) && loaded?.first != null) {
                     readingKanji = loaded.first!!.kanji
                 }
                 isSeeding = false
@@ -126,10 +155,11 @@ class MainActivity : ComponentActivity() {
 
                     !prefs.hasCompletedOnboarding -> {
                         OnboardingScreen(
-                            selectedLevel = prefs.jlptLevel,
-                            onSelectLevel = { level ->
+                            levelWeights = prefs.levelWeights,
+                            availableCounts = availableCounts,
+                            onLevelWeightsChange = { updatedWeights ->
                                 scope.launch(Dispatchers.IO) {
-                                    repository.userPrefs.setJlptLevel(level)
+                                    repository.userPrefs.setLevelWeights(updatedWeights)
                                     repository.refreshIfDue(force = true)
                                     ShunkanWidget.updateAll(applicationContext)
                                 }
@@ -273,14 +303,10 @@ class MainActivity : ComponentActivity() {
 
                                     MainTab.SETTINGS -> SettingsScreen(
                                         prefs = prefs,
-                                        onJlptLevelChange = { level ->
+                                        availableCounts = availableCounts,
+                                        onLevelWeightsChange = { updatedWeights ->
                                             scope.launch(Dispatchers.IO) {
-                                                repository.userPrefs.setJlptLevel(level)
-                                            }
-                                        },
-                                        onReviewRatioChange = { ratio ->
-                                            scope.launch(Dispatchers.IO) {
-                                                repository.userPrefs.setReviewRatio(ratio)
+                                                repository.userPrefs.setLevelWeights(updatedWeights)
                                             }
                                         },
                                         onSurfaceChoiceChange = { choice ->

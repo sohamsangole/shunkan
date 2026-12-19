@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.shunkan.app.domain.JlptLevel
+import com.shunkan.app.domain.LevelMixNormalizer
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -54,6 +55,7 @@ data class UserPreferencesState(
     val isSeeded: Boolean = false,
     val currentKanjiId: String? = null,
     val jlptLevel: JlptLevel = JlptLevel.N5,
+    val levelWeights: Map<JlptLevel, Int> = mapOf(JlptLevel.N5 to 100),
     val reviewRatio: Double = UserPrefs.DEFAULT_REVIEW_RATIO,
     val surfaceChoice: SurfaceChoice = SurfaceChoice.WALLPAPER,
     val showOnHomeScreen: Boolean = false,
@@ -74,6 +76,7 @@ class UserPrefs(private val dataStore: DataStore<Preferences>) {
         val IS_SEEDED = booleanPreferencesKey("is_seeded")
         val CURRENT_KANJI_ID = stringPreferencesKey("current_kanji_id")
         val JLPT_LEVEL = stringPreferencesKey("jlpt_level")
+        val JLPT_LEVEL_WEIGHTS = stringPreferencesKey("jlpt_level_weights")
         val REVIEW_RATIO = doublePreferencesKey("review_ratio")
         val SURFACE_CHOICE = stringPreferencesKey("surface_choice")
         val SHOW_ON_HOME_SCREEN = booleanPreferencesKey("show_on_home_screen")
@@ -88,10 +91,15 @@ class UserPrefs(private val dataStore: DataStore<Preferences>) {
     }
 
     val stateFlow: Flow<UserPreferencesState> = dataStore.data.map { prefs ->
+        val legacyLevel = JlptLevel.fromString(prefs[Keys.JLPT_LEVEL] ?: JlptLevel.N5.dbValue)
+        val weights = decodeLevelWeights(prefs[Keys.JLPT_LEVEL_WEIGHTS], fallback = legacyLevel)
+        val primaryLevel = weights.maxByOrNull { it.value }?.key ?: legacyLevel
+
         UserPreferencesState(
             isSeeded = prefs[Keys.IS_SEEDED] ?: false,
             currentKanjiId = prefs[Keys.CURRENT_KANJI_ID],
-            jlptLevel = JlptLevel.fromString(prefs[Keys.JLPT_LEVEL] ?: JlptLevel.N5.dbValue),
+            jlptLevel = primaryLevel,
+            levelWeights = weights,
             reviewRatio = (prefs[Keys.REVIEW_RATIO] ?: DEFAULT_REVIEW_RATIO).coerceIn(0.10, 0.40),
             surfaceChoice = SurfaceChoice.fromString(prefs[Keys.SURFACE_CHOICE]),
             showOnHomeScreen = prefs[Keys.SHOW_ON_HOME_SCREEN] ?: false,
@@ -120,12 +128,26 @@ class UserPrefs(private val dataStore: DataStore<Preferences>) {
     }
 
     suspend fun jlptLevel(): JlptLevel =
-        dataStore.data.map {
-            JlptLevel.fromString(it[Keys.JLPT_LEVEL] ?: JlptLevel.N5.dbValue)
-        }.first()
+        levelWeights().maxByOrNull { it.value }?.key ?: JlptLevel.N5
 
     suspend fun setJlptLevel(level: JlptLevel) {
-        dataStore.edit { it[Keys.JLPT_LEVEL] = level.dbValue }
+        setLevelWeights(mapOf(level to 100))
+    }
+
+    suspend fun levelWeights(): Map<JlptLevel, Int> =
+        dataStore.data.map { prefs ->
+            val legacy = JlptLevel.fromString(prefs[Keys.JLPT_LEVEL] ?: JlptLevel.N5.dbValue)
+            decodeLevelWeights(prefs[Keys.JLPT_LEVEL_WEIGHTS], fallback = legacy)
+        }.first()
+
+    suspend fun setLevelWeights(weights: Map<JlptLevel, Int>) {
+        val normalized = LevelMixNormalizer.normalize(weights)
+        val primary = normalized.maxByOrNull { it.value }?.key ?: JlptLevel.N5
+        val encoded = json.encodeToString(normalized.mapKeys { it.key.dbValue })
+        dataStore.edit { prefs ->
+            prefs[Keys.JLPT_LEVEL_WEIGHTS] = encoded
+            prefs[Keys.JLPT_LEVEL] = primary.dbValue
+        }
     }
 
     suspend fun reviewRatio(): Double =
@@ -209,6 +231,15 @@ class UserPrefs(private val dataStore: DataStore<Preferences>) {
 
     suspend fun setHasCompletedOnboarding(completed: Boolean) {
         dataStore.edit { it[Keys.HAS_COMPLETED_ONBOARDING] = completed }
+    }
+
+    private fun decodeLevelWeights(raw: String?, fallback: JlptLevel): Map<JlptLevel, Int> {
+        if (raw.isNullOrBlank()) return mapOf(fallback to 100)
+        val parsed = runCatching {
+            val rawMap = json.decodeFromString<Map<String, Int>>(raw)
+            rawMap.entries.associate { (k, v) -> JlptLevel.fromString(k) to v }
+        }.getOrNull()
+        return if (parsed.isNullOrEmpty()) mapOf(fallback to 100) else LevelMixNormalizer.normalize(parsed, fallback)
     }
 
     private fun decodeRecentIds(raw: String?): List<String> {

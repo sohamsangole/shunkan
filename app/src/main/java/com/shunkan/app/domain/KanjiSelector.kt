@@ -14,9 +14,8 @@ class KanjiSelector(
 ) {
 
     suspend fun pickNext(): KanjiWithExamples? {
-        val userLevel = prefs.jlptLevel()
-        val reviewRatio = prefs.reviewRatio().coerceIn(0.10, 0.40)
-        val pool = resolvePool(userLevel, reviewRatio)
+        val levelWeights = prefs.levelWeights()
+        val pool = resolvePool(levelWeights)
         if (pool.isEmpty()) return null
 
         val recent = prefs.recentKanjiIds()
@@ -27,41 +26,37 @@ class KanjiSelector(
         return dao.withExamples(selected.id)
     }
 
-    internal suspend fun resolvePool(userLevel: JlptLevel, reviewRatio: Double): List<KanjiEntity> {
-        val prev = userLevel.previous()
-        val restLower = userLevel.allBelow().filter { it != prev }
-        val roll = random.nextDouble()
+    /**
+     * Strictly picks from the levels present in [levelWeights] according to their percentage shares
+     * (which sum to 100). Never pulls from unselected levels.
+     */
+    internal suspend fun resolvePool(levelWeights: Map<JlptLevel, Int>): List<KanjiEntity> {
+        val normalized = LevelMixNormalizer.normalize(levelWeights)
+        val positiveEntries = normalized.entries.filter { it.value > 0 }
+        val activeEntries = if (positiveEntries.isNotEmpty()) positiveEntries else normalized.entries.toList()
 
-        val primaryPool = when {
-            // N5 has no lower levels: 100% N5.
-            prev == null -> dao.byJlpt(userLevel)
-            // N4 has only N5 below: (1 - reviewRatio) N4, reviewRatio N5 (80/20 at default 0.20).
-            restLower.isEmpty() -> {
-                if (roll < 1.0 - reviewRatio) dao.byJlpt(userLevel)
-                else dao.byJlpt(prev)
-            }
-            // N3 and above: (1 - reviewRatio) current, reviewRatio/2 just lower, reviewRatio/2 rest lower (80/10/10 at 0.20).
-            else -> {
-                val currentCutoff = 1.0 - reviewRatio
-                val prevCutoff = currentCutoff + (reviewRatio / 2.0)
-                when {
-                    roll < currentCutoff -> dao.byJlpt(userLevel)
-                    roll < prevCutoff -> dao.byJlpt(prev)
-                    else -> dao.byJlptIn(restLower)
-                }
+        val totalShare = activeEntries.sumOf { it.value }.coerceAtLeast(1)
+        var target = random.nextDouble() * totalShare
+        var chosenLevel = activeEntries.last().key
+        for ((level, pct) in activeEntries) {
+            target -= pct
+            if (target <= 0.0) {
+                chosenLevel = level
+                break
             }
         }
 
+        val primaryPool = dao.byJlpt(chosenLevel)
         if (primaryPool.isNotEmpty()) return primaryPool
 
-        // Fallback when bundled dataset does not yet contain higher levels (e.g. N3-N1).
-        val currentLevelPool = dao.byJlpt(userLevel)
-        if (currentLevelPool.isNotEmpty()) return currentLevelPool
+        // Fallback only within the user's other active selected levels (never unselected levels).
+        val otherSelected = activeEntries.map { it.key }.filter { it != chosenLevel }
+        if (otherSelected.isNotEmpty()) {
+            val selectedPool = dao.byJlptIn(otherSelected)
+            if (selectedPool.isNotEmpty()) return selectedPool
+        }
 
-        val belowPool = dao.byJlptIn(userLevel.allBelow())
-        if (belowPool.isNotEmpty()) return belowPool
-
-        return dao.allKanji()
+        return emptyList()
     }
 
     internal fun weightFor(kanji: KanjiEntity, recent: List<String>): Double {

@@ -43,8 +43,8 @@ Instead of sending intrusive notifications or forcing long study sessions, Shunk
 ### Reading Recall
 - **Active Typing:** View the Kanji alone with no multiple-choice hints and enter its kunyomi or onyomi reading directly in Hiragana to build instant recognition.
 
-### Adaptive JLPT Deck & Minimal Design
-- **JLPT Calibration (N5–N1):** Balances new study Kanji with lower-level review cards according to your configurable review ratio, while preventing immediate repeats.
+### Custom JLPT Mix & Minimal Design
+- **Strict Level Selection & Percentage Mix:** Select one or more available JLPT levels (only selected levels appear) and customize exact percentage splits totaling 100%, while preventing immediate repeats.
 - **Personal Accent & Theme:** Choose between Dark and Light interface modes and five restrained monochrome-compatible accent colors.
 - **Completely Offline:** Bundled dataset covering 317 JLPT N5 and N4 Kanji with complete stroke vectors. No accounts, no tracking, and no network access required.
 
@@ -62,5 +62,5 @@ Instead of sending intrusive notifications or forcing long study sessions, Shunk
 
 - **Android 14+:** Built exclusively for Android 14 and above.
 - **Live Wallpaper Behavior:** Android renders live wallpapers behind home-screen icons as well as on the lockscreen.
-- **Dataset:** Currently ships with 317 curated Kanji (N5 and N4); selecting N3–N1 gracefully draws from the bundled pool until expanded.
+- **Dataset:** Ships with 317 curated Kanji across N5 (145) and N4 (172); N3–N1 chips remain disabled until data is bundled.
 - **Stroke Vectors:** Kanji stroke order paths provided by [KanjiVG](http://kanjivg.tagaini.net/) under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).

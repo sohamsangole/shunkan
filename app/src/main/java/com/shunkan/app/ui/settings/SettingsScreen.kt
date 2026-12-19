@@ -22,29 +22,19 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,16 +47,16 @@ import com.shunkan.app.data.AppAccentColor
 import com.shunkan.app.data.SurfaceChoice
 import com.shunkan.app.data.UserPreferencesState
 import com.shunkan.app.domain.JlptLevel
+import com.shunkan.app.ui.components.JlptLevelMixEditor
 import com.shunkan.app.ui.launchLiveWallpaperPicker
-import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     prefs: UserPreferencesState,
+    availableCounts: Map<JlptLevel, Int>,
     onBack: (() -> Unit)? = null,
-    onJlptLevelChange: (JlptLevel) -> Unit,
-    onReviewRatioChange: (Double) -> Unit,
+    onLevelWeightsChange: (Map<JlptLevel, Int>) -> Unit,
     onSurfaceChoiceChange: (SurfaceChoice) -> Unit,
     onShowOnHomeScreenChange: (Boolean) -> Unit,
     onDarkModeChange: (Boolean) -> Unit,
@@ -74,7 +64,6 @@ fun SettingsScreen(
     onReopenOnboarding: () -> Unit
 ) {
     val context = LocalContext.current
-    var levelMenuExpanded by remember { mutableStateOf(false) }
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -112,88 +101,12 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Section: Study Deck
+            // Section: Study Deck (Multi-level selection + 100% custom mix)
             SettingsSection(title = "Study Deck") {
-                Text(
-                    text = "Target JLPT Level",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
-                )
-
-                ExposedDropdownMenuBox(
-                    expanded = levelMenuExpanded,
-                    onExpandedChange = { levelMenuExpanded = !levelMenuExpanded }
-                ) {
-                    OutlinedTextField(
-                        value = levelDisplayLabel(prefs.jlptLevel),
-                        onValueChange = {},
-                        readOnly = true,
-                        trailingIcon = {
-                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = levelMenuExpanded)
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                            .fillMaxWidth()
-                    )
-
-                    ExposedDropdownMenu(
-                        expanded = levelMenuExpanded,
-                        onDismissRequest = { levelMenuExpanded = false }
-                    ) {
-                        JlptLevel.entries.forEach { level ->
-                            DropdownMenuItem(
-                                text = { Text(levelDisplayLabel(level)) },
-                                onClick = {
-                                    onJlptLevelChange(level)
-                                    levelMenuExpanded = false
-                                }
-                            )
-                        }
-                    }
-                }
-
-                Text(
-                    text = "Dataset bundled: N5 (145) & N4 (172). N3-N1 fall back to available kanji until expanded.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                val ratioPercent = (prefs.reviewRatio * 100).roundToInt()
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Lower-Level Review Ratio",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "$ratioPercent%",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-
-                Slider(
-                    value = prefs.reviewRatio.toFloat(),
-                    onValueChange = { value ->
-                        val snapped = (value * 20).roundToInt() / 20.0
-                        onReviewRatioChange(snapped.coerceIn(0.10, 0.40))
-                    },
-                    valueRange = 0.10f..0.40f,
-                    steps = 5
-                )
-
-                Text(
-                    text = mixSummary(prefs.jlptLevel, ratioPercent),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                JlptLevelMixEditor(
+                    levelWeights = prefs.levelWeights,
+                    availableCounts = availableCounts,
+                    onLevelWeightsChange = onLevelWeightsChange
                 )
             }
 
@@ -430,24 +343,5 @@ private fun SettingsSection(
                 content()
             }
         }
-    }
-}
-
-private fun levelDisplayLabel(level: JlptLevel): String = when (level) {
-    JlptLevel.N5 -> "N5 (Beginner - 145 bundled)"
-    JlptLevel.N4 -> "N4 (Elementary - 172 bundled)"
-    JlptLevel.N3 -> "N3 (Intermediate - fallback to N5/N4)"
-    JlptLevel.N2 -> "N2 (Upper-Int - fallback to N5/N4)"
-    JlptLevel.N1 -> "N1 (Advanced - fallback to N5/N4)"
-}
-
-private fun mixSummary(level: JlptLevel, reviewPct: Int): String = when (level) {
-    JlptLevel.N5 -> "Mix at N5: 100% N5."
-    JlptLevel.N4 -> "Mix at N4: ${100 - reviewPct}% N4, $reviewPct% N5."
-    else -> {
-        val prevPct = reviewPct / 2
-        val restPct = reviewPct - prevPct
-        val prevName = level.previous()?.displayName ?: "lower"
-        "Mix at ${level.displayName}: ${100 - reviewPct}% ${level.displayName}, $prevPct% $prevName, $restPct% rest lower."
     }
 }

@@ -10,6 +10,11 @@ import com.shunkan.app.data.local.entities.KanjiEntity
 import com.shunkan.app.data.local.entities.KanjiWithExamples
 import com.shunkan.app.domain.JlptLevel
 
+data class JlptCountRow(
+    val jlpt: String,
+    val count: Int
+)
+
 @Dao
 interface KanjiDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -55,4 +60,7 @@ interface KanjiDao {
 
     @Query("SELECT COUNT(*) FROM examples")
     suspend fun exampleCount(): Int
+
+    @Query("SELECT jlpt, COUNT(*) AS count FROM kanji GROUP BY jlpt")
+    suspend fun countsByJlpt(): List<JlptCountRow>
 }

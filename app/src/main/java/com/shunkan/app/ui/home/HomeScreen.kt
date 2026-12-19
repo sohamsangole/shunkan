@@ -90,8 +90,16 @@ fun HomeScreen(
                             shape = RoundedCornerShape(8.dp),
                             color = MaterialTheme.colorScheme.primaryContainer
                         ) {
+                            val activeMixBadge = if (prefs.levelWeights.size <= 1) {
+                                prefs.jlptLevel.displayName
+                            } else {
+                                prefs.levelWeights.entries
+                                    .filter { it.value > 0 }
+                                    .joinToString(" · ") { "${it.key.displayName} ${it.value}%" }
+                                    .ifEmpty { prefs.jlptLevel.displayName }
+                            }
                             Text(
-                                text = prefs.jlptLevel.displayName,
+                                text = activeMixBadge,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,

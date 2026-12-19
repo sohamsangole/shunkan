@@ -81,6 +81,10 @@ class KanjiSeederAndDaoTest {
         assertEquals(317, dao.byJlptIn(listOf(JlptLevel.N5, JlptLevel.N4)).size)
         assertEquals(0, dao.byJlptIn(emptyList<JlptLevel>()).size)
 
+        val countsByLevel = dao.countsByJlpt().associate { it.jlpt to it.count }
+        assertEquals(145, countsByLevel["n5"])
+        assertEquals(172, countsByLevel["n4"])
+
         val firstKanji = dao.withExamples("k_001")
         assertNotNull(firstKanji)
         assertEquals("一", firstKanji!!.kanji.character)
@@ -129,5 +133,9 @@ class KanjiSeederAndDaoTest {
         assertEquals(7, userPrefs.practiceStreak())
         userPrefs.setPracticeStreak(-3)
         assertEquals(0, userPrefs.practiceStreak())
+
+        userPrefs.setLevelWeights(mapOf(JlptLevel.N4 to 70, JlptLevel.N5 to 30))
+        assertEquals(mapOf(JlptLevel.N5 to 30, JlptLevel.N4 to 70), userPrefs.levelWeights())
+        assertEquals(JlptLevel.N4, userPrefs.jlptLevel())
     }
 }

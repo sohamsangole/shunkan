@@ -130,6 +130,14 @@ class ShunkanRepository(
 
     suspend fun countForLevel(level: JlptLevel): Int = dao.byJlpt(level).size
 
+    suspend fun availableLevelCounts(): Map<JlptLevel, Int> {
+        ensureSeeded()
+        val rows = dao.countsByJlpt()
+        return JlptLevel.entries.associateWith { level ->
+            rows.firstOrNull { it.jlpt.equals(level.dbValue, ignoreCase = true) }?.count ?: 0
+        }
+    }
+
     companion object {
         const val DEBOUNCE_INTERVAL_MS = 20_000L
         const val BACKGROUND_PREPARE_COOLDOWN_MS = 1_500L

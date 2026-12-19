@@ -113,12 +113,25 @@ class KanjiSelectorTest {
     }
 
     @Test
-    fun n5UserReceives100PercentN5Kanji() = runTest {
+    fun singleSelectedN4ReturnsStrictlyN4AndNeverN5() = runTest {
         seedLevels("n5" to 20, "n4" to 20)
-        userPrefs.setJlptLevel(JlptLevel.N5)
+        userPrefs.setJlptLevel(JlptLevel.N4)
         val selector = KanjiSelector(dao, userPrefs, Random(123))
 
-        repeat(200) {
+        repeat(300) {
+            val picked = selector.pickNext()
+            assertNotNull(picked)
+            assertEquals("n4", picked!!.kanji.jlpt)
+        }
+    }
+
+    @Test
+    fun singleSelectedN5ReturnsStrictlyN5AndNeverN4() = runTest {
+        seedLevels("n5" to 20, "n4" to 20)
+        userPrefs.setJlptLevel(JlptLevel.N5)
+        val selector = KanjiSelector(dao, userPrefs, Random(456))
+
+        repeat(300) {
             val picked = selector.pickNext()
             assertNotNull(picked)
             assertEquals("n5", picked!!.kanji.jlpt)
@@ -126,10 +139,9 @@ class KanjiSelectorTest {
     }
 
     @Test
-    fun n4UserReceives80PercentN4And20PercentN5AtDefaultRatio() = runTest {
+    fun customTwoLevelMixFollowsExactConfiguredPercentages() = runTest {
         seedLevels("n5" to 20, "n4" to 20)
-        userPrefs.setJlptLevel(JlptLevel.N4)
-        userPrefs.setReviewRatio(0.20)
+        userPrefs.setLevelWeights(mapOf(JlptLevel.N4 to 75, JlptLevel.N5 to 25))
         val selector = KanjiSelector(dao, userPrefs, Random(7))
 
         val counts = mutableMapOf<String, Int>()
@@ -141,35 +153,14 @@ class KanjiSelectorTest {
 
         val n4Ratio = (counts["n4"] ?: 0).toDouble() / trials
         val n5Ratio = (counts["n5"] ?: 0).toDouble() / trials
-        assertTrue("Expected ~80% N4, got $n4Ratio", n4Ratio in 0.75..0.85)
-        assertTrue("Expected ~20% N5, got $n5Ratio", n5Ratio in 0.15..0.25)
+        assertTrue("Expected ~75% N4, got $n4Ratio", n4Ratio in 0.70..0.80)
+        assertTrue("Expected ~25% N5, got $n5Ratio", n5Ratio in 0.20..0.30)
     }
 
     @Test
-    fun reviewRatioAdjustsN4MixProportion() = runTest {
-        seedLevels("n5" to 20, "n4" to 20)
-        userPrefs.setJlptLevel(JlptLevel.N4)
-        userPrefs.setReviewRatio(0.40)
-        val selector = KanjiSelector(dao, userPrefs, Random(99))
-
-        val counts = mutableMapOf<String, Int>()
-        val trials = 1000
-        repeat(trials) {
-            val jlpt = selector.pickNext()!!.kanji.jlpt
-            counts[jlpt] = (counts[jlpt] ?: 0) + 1
-        }
-
-        val n4Ratio = (counts["n4"] ?: 0).toDouble() / trials
-        val n5Ratio = (counts["n5"] ?: 0).toDouble() / trials
-        assertTrue("Expected ~60% N4, got $n4Ratio", n4Ratio in 0.54..0.66)
-        assertTrue("Expected ~40% N5, got $n5Ratio", n5Ratio in 0.34..0.46)
-    }
-
-    @Test
-    fun n3UserReceives80Current10Previous10RestLowerWhenAvailable() = runTest {
-        seedLevels("n5" to 20, "n4" to 20, "n3" to 20)
-        userPrefs.setJlptLevel(JlptLevel.N3)
-        userPrefs.setReviewRatio(0.20)
+    fun customThreeLevelMixNeverLeaksUnselectedLevels() = runTest {
+        seedLevels("n5" to 20, "n4" to 20, "n3" to 20, "n2" to 20)
+        userPrefs.setLevelWeights(mapOf(JlptLevel.N3 to 60, JlptLevel.N4 to 30, JlptLevel.N5 to 10))
         val selector = KanjiSelector(dao, userPrefs, Random(2026))
 
         val counts = mutableMapOf<String, Int>()
@@ -182,23 +173,22 @@ class KanjiSelectorTest {
         val n3Ratio = (counts["n3"] ?: 0).toDouble() / trials
         val n4Ratio = (counts["n4"] ?: 0).toDouble() / trials
         val n5Ratio = (counts["n5"] ?: 0).toDouble() / trials
-        assertTrue("Expected ~80% N3, got $n3Ratio", n3Ratio in 0.75..0.85)
-        assertTrue("Expected ~10% N4, got $n4Ratio", n4Ratio in 0.07..0.13)
+        assertEquals("Unselected N2 must never appear", 0, counts["n2"] ?: 0)
+        assertTrue("Expected ~60% N3, got $n3Ratio", n3Ratio in 0.55..0.65)
+        assertTrue("Expected ~30% N4, got $n4Ratio", n4Ratio in 0.25..0.35)
         assertTrue("Expected ~10% N5, got $n5Ratio", n5Ratio in 0.07..0.13)
     }
 
     @Test
-    fun n3ThroughN1FallBackGracefullyWhenOnlyN5AndN4Exist() = runTest {
+    fun zeroPercentWeightLevelIsExcludedWhenOtherSelectedLevelsHavePositiveWeight() = runTest {
         seedLevels("n5" to 15, "n4" to 15)
+        userPrefs.setLevelWeights(mapOf(JlptLevel.N4 to 100, JlptLevel.N5 to 0))
         val selector = KanjiSelector(dao, userPrefs, Random(11))
 
-        for (level in listOf(JlptLevel.N3, JlptLevel.N2, JlptLevel.N1)) {
-            userPrefs.setJlptLevel(level)
-            repeat(50) {
-                val picked = selector.pickNext()
-                assertNotNull(picked)
-                assertTrue(picked!!.kanji.jlpt in setOf("n5", "n4"))
-            }
+        repeat(200) {
+            val picked = selector.pickNext()
+            assertNotNull(picked)
+            assertEquals("n4", picked!!.kanji.jlpt)
         }
     }
 
@@ -210,7 +200,7 @@ class KanjiSelectorTest {
         dao.replaceAll(listOf(k1, k2, k3), emptyList())
 
         userPrefs.setJlptLevel(JlptLevel.N5)
-        userPrefs.pushRecentKanjiId("k_001") // index 0 when recent list = ["k_001"]
+        userPrefs.pushRecentKanjiId("k_001")
 
         val selector = KanjiSelector(dao, userPrefs, Random(5))
         repeat(100) {
@@ -218,7 +208,6 @@ class KanjiSelectorTest {
             assertNotEquals("Most recent kanji (index 0) must not repeat immediately", "k_001", picked.kanji.id)
         }
 
-        // Verify exact weight multipliers across recency tiers.
         val recentList = (0 until 12).map { "r_$it" }
         val base = fakeKanji("unseen", "n5", rank = 99, commonness = "common")
         val wUnseen = selector.weightFor(base, recentList)

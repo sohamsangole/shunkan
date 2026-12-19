@@ -3,8 +3,6 @@ package com.shunkan.app.ui.onboarding
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,7 +14,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -34,13 +31,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shunkan.app.data.SurfaceChoice
 import com.shunkan.app.domain.JlptLevel
+import com.shunkan.app.ui.components.JlptLevelMixEditor
 import com.shunkan.app.ui.launchLiveWallpaperPicker
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OnboardingScreen(
-    selectedLevel: JlptLevel,
-    onSelectLevel: (JlptLevel) -> Unit,
+    levelWeights: Map<JlptLevel, Int>,
+    availableCounts: Map<JlptLevel, Int>,
+    onLevelWeightsChange: (Map<JlptLevel, Int>) -> Unit,
     onCompleteWithSurface: (SurfaceChoice) -> Unit
 ) {
     val context = LocalContext.current
@@ -71,36 +69,19 @@ fun OnboardingScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Target JLPT level",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    JlptLevel.entries.forEach { level ->
-                        FilterChip(
-                            selected = level == selectedLevel,
-                            onClick = { onSelectLevel(level) },
-                            label = {
-                                Text(
-                                    text = level.displayName,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                        )
-                    }
-                }
-
-                Text(
-                    text = "Dataset bundled: N5 (145) & N4 (172). Selecting N3-N1 falls back to available N5 & N4 kanji until expanded.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                ),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                JlptLevelMixEditor(
+                    levelWeights = levelWeights,
+                    availableCounts = availableCounts,
+                    onLevelWeightsChange = onLevelWeightsChange,
+                    modifier = Modifier.padding(16.dp)
                 )
             }
 
