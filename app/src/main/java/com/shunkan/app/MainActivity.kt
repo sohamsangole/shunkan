@@ -23,6 +23,11 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -40,9 +45,11 @@ import com.shunkan.app.data.StrokeRepository
 import com.shunkan.app.data.local.KanjiDatabase
 import com.shunkan.app.data.local.entities.KanjiEntity
 import com.shunkan.app.data.local.entities.KanjiWithExamples
+import com.shunkan.app.data.mindmap.MindmapRepository
 import com.shunkan.app.domain.JlptLevel
 import com.shunkan.app.domain.KanjiSelector
 import com.shunkan.app.ui.home.HomeScreen
+import com.shunkan.app.ui.mindmap.MindmapScreen
 import com.shunkan.app.ui.onboarding.OnboardingScreen
 import com.shunkan.app.ui.practice.StrokePracticeScreen
 import com.shunkan.app.ui.quiz.ReadingQuizScreen
@@ -56,8 +63,58 @@ import kotlinx.coroutines.withContext
 private enum class MainTab(val label: String) {
     HOME("Flashcard"),
     PRACTICE("Strokes"),
+    MINDMAP("Mindmap"),
     READING("Reading"),
     SETTINGS("Settings")
+}
+
+private val MindmapNavIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "Mindmap",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        // Connector branches
+        path(
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 1.9f
+        ) {
+            moveTo(6.8f, 12f)
+            lineTo(14.5f, 6.4f)
+            moveTo(6.8f, 12f)
+            lineTo(14.5f, 12f)
+            moveTo(6.8f, 12f)
+            lineTo(14.5f, 17.6f)
+        }
+        // Root left square node
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(3f, 9.5f)
+            lineTo(7.5f, 9.5f)
+            lineTo(7.5f, 14.5f)
+            lineTo(3f, 14.5f)
+            close()
+        }
+        // Three right leaf nodes
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(14.5f, 4.2f)
+            lineTo(20.5f, 4.2f)
+            lineTo(20.5f, 8.2f)
+            lineTo(14.5f, 8.2f)
+            close()
+            moveTo(14.5f, 10f)
+            lineTo(20.5f, 10f)
+            lineTo(20.5f, 14f)
+            lineTo(14.5f, 14f)
+            close()
+            moveTo(14.5f, 15.8f)
+            lineTo(20.5f, 15.8f)
+            lineTo(20.5f, 19.8f)
+            lineTo(14.5f, 19.8f)
+            close()
+        }
+    }.build()
 }
 
 class MainActivity : ComponentActivity() {
@@ -69,6 +126,7 @@ class MainActivity : ComponentActivity() {
         val app = application as? ShunkanApplication
         val repository = ShunkanRepository.from(this)
         val strokeRepository = app?.strokeRepository ?: StrokeRepository(this)
+        val mindmapRepository = app?.mindmapRepository ?: MindmapRepository(this)
         val quizSelector = KanjiSelector(
             dao = app?.database?.kanjiDao()
                 ?: KanjiDatabase.getInstance(this).kanjiDao(),
@@ -176,6 +234,13 @@ class MainActivity : ComponentActivity() {
                     }
 
                     else -> {
+                        // Tab-scoped Mindmap level & radical selection; resets when primary study level changes in Settings.
+                        var mindmapLevel by rememberSaveable(prefs.jlptLevel) {
+                            mutableStateOf(prefs.jlptLevel)
+                        }
+                        var mindmapTreeIndex by rememberSaveable(mindmapLevel) {
+                            mutableIntStateOf(0)
+                        }
                         Scaffold(
                             contentWindowInsets = WindowInsets(0, 0, 0, 0),
                             bottomBar = {
@@ -195,7 +260,7 @@ class MainActivity : ComponentActivity() {
                                         onClick = { selectedTab = MainTab.HOME },
                                         colors = navColors,
                                         icon = { Icon(Icons.Default.Home, contentDescription = "Flashcard") },
-                                        label = { Text(MainTab.HOME.label) }
+                                        label = { Text(MainTab.HOME.label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                                     )
                                     NavigationBarItem(
                                         selected = selectedTab == MainTab.PRACTICE,
@@ -208,7 +273,14 @@ class MainActivity : ComponentActivity() {
                                         },
                                         colors = navColors,
                                         icon = { Icon(Icons.Default.Edit, contentDescription = "Strokes") },
-                                        label = { Text(MainTab.PRACTICE.label) }
+                                        label = { Text(MainTab.PRACTICE.label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
+                                    )
+                                    NavigationBarItem(
+                                        selected = selectedTab == MainTab.MINDMAP,
+                                        onClick = { selectedTab = MainTab.MINDMAP },
+                                        colors = navColors,
+                                        icon = { Icon(MindmapNavIcon, contentDescription = "Mindmap") },
+                                        label = { Text(MainTab.MINDMAP.label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                                     )
                                     NavigationBarItem(
                                         selected = selectedTab == MainTab.READING,
@@ -220,14 +292,14 @@ class MainActivity : ComponentActivity() {
                                         },
                                         colors = navColors,
                                         icon = { Icon(Icons.Default.CheckCircle, contentDescription = "Reading") },
-                                        label = { Text(MainTab.READING.label) }
+                                        label = { Text(MainTab.READING.label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                                     )
                                     NavigationBarItem(
                                         selected = selectedTab == MainTab.SETTINGS,
                                         onClick = { selectedTab = MainTab.SETTINGS },
                                         colors = navColors,
                                         icon = { Icon(Icons.Default.Settings, contentDescription = "Settings") },
-                                        label = { Text(MainTab.SETTINGS.label) }
+                                        label = { Text(MainTab.SETTINGS.label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                                     )
                                 }
                             }
@@ -281,6 +353,17 @@ class MainActivity : ComponentActivity() {
                                                 }
                                             }
                                         }
+                                    )
+
+                                    MainTab.MINDMAP -> MindmapScreen(
+                                        selectedLevel = mindmapLevel,
+                                        selectedTreeIndex = mindmapTreeIndex,
+                                        onSelectLevel = { mindmapLevel = it },
+                                        onSelectTreeIndex = { mindmapTreeIndex = it },
+                                        availableCounts = availableCounts,
+                                        repository = repository,
+                                        mindmapRepository = mindmapRepository,
+                                        strokeRepository = strokeRepository
                                     )
 
                                     MainTab.READING -> ReadingQuizScreen(

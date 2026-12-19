@@ -55,6 +55,10 @@ interface KanjiDao {
     @Query("SELECT * FROM kanji WHERE id = :id LIMIT 1")
     suspend fun withExamples(id: String): KanjiWithExamples?
 
+    @Transaction
+    @Query("SELECT * FROM kanji")
+    suspend fun allWithExamples(): List<KanjiWithExamples>
+
     @Query("SELECT COUNT(*) FROM kanji")
     suspend fun count(): Int
 

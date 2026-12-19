@@ -9,6 +9,7 @@ import com.shunkan.app.data.RefreshResult
 import com.shunkan.app.data.ShunkanRepository
 import com.shunkan.app.data.StrokeRepository
 import com.shunkan.app.data.UserPrefs
+import com.shunkan.app.data.mindmap.MindmapRepository
 import com.shunkan.app.data.local.KanjiDatabase
 import com.shunkan.app.receiver.UnlockRefreshReceiver
 import com.shunkan.app.widget.ShunkanWidget
@@ -31,6 +32,7 @@ class ShunkanApplication : Application() {
         )
     }
     val strokeRepository: StrokeRepository by lazy { StrokeRepository(this) }
+    val mindmapRepository: MindmapRepository by lazy { MindmapRepository(this) }
     val repository: ShunkanRepository by lazy {
         ShunkanRepository(
             dao = database.kanjiDao(),

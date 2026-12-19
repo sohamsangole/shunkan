@@ -66,6 +66,11 @@ class ShunkanRepository(
         return if (below.isNotEmpty()) below else dao.allKanji()
     }
 
+    suspend fun allKanjiWithExamples(): List<KanjiWithExamples> {
+        ensureSeeded()
+        return dao.allWithExamples()
+    }
+
     /**
      * Picks and stores the next kanji in the background (e.g. on SCREEN_OFF or when closing the app)
      * so waking/opening is instantaneous.
