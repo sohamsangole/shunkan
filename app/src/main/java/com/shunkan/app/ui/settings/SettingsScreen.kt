@@ -44,7 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shunkan.app.data.AppAccentColor
-import com.shunkan.app.data.SurfaceChoice
+import com.shunkan.app.data.RotationInterval
 import com.shunkan.app.data.UserPreferencesState
 import com.shunkan.app.domain.JlptLevel
 import com.shunkan.app.ui.components.JlptLevelMixEditor
@@ -57,7 +57,7 @@ fun SettingsScreen(
     availableCounts: Map<JlptLevel, Int>,
     onBack: (() -> Unit)? = null,
     onLevelWeightsChange: (Map<JlptLevel, Int>) -> Unit,
-    onSurfaceChoiceChange: (SurfaceChoice) -> Unit,
+    onRotationIntervalChange: (RotationInterval) -> Unit,
     onShowOnHomeScreenChange: (Boolean) -> Unit,
     onDarkModeChange: (Boolean) -> Unit,
     onPrimaryColorChange: (AppAccentColor) -> Unit,
@@ -108,6 +108,36 @@ fun SettingsScreen(
                     availableCounts = availableCounts,
                     onLevelWeightsChange = onLevelWeightsChange
                 )
+            }
+
+            // Section: Rotation Timer
+            SettingsSection(title = "Rotation Timer") {
+                Text(
+                    text = "Advances to the next pair inside your active set after this interval.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                RotationInterval.entries.forEach { interval ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onRotationIntervalChange(interval) }
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = prefs.rotationInterval == interval,
+                            onClick = { onRotationIntervalChange(interval) }
+                        )
+                        Text(
+                            text = interval.label,
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.padding(start = 8.dp)
+                        )
+                    }
+                }
             }
 
             // Section: Appearance (Primary Color + Dark/Light Mode)
@@ -200,7 +230,7 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.bodyLarge
                         )
                         Text(
-                            text = "Lockscreen surfaces remain OLED black for contrast.",
+                            text = "Lockscreen wallpaper remains OLED black for contrast.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -212,55 +242,20 @@ fun SettingsScreen(
                 }
             }
 
-            // Section: Lockscreen Surface
-            SettingsSection(title = "Lockscreen Surface") {
-                SurfaceChoice.entries.forEach { choice ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { onSurfaceChoiceChange(choice) }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(
-                            selected = prefs.surfaceChoice == choice,
-                            onClick = { onSurfaceChoiceChange(choice) }
-                        )
-                        Column(modifier = Modifier.padding(start = 8.dp)) {
-                            Text(
-                                text = choice.label,
-                                style = MaterialTheme.typography.bodyLarge
-                            )
-                            Text(
-                                text = when (choice) {
-                                    SurfaceChoice.WALLPAPER -> "Primary - Animates on wake, prepares on screen-off"
-                                    SurfaceChoice.WIDGET -> "Android 14+ lockscreen or home widget"
-                                    SurfaceChoice.BOTH -> "Syncs current kanji across both surfaces"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
+            // Section: Lockscreen Live Wallpaper
+            SettingsSection(title = "Lockscreen Wallpaper") {
+                Text(
+                    text = "Shows your active Difficult + Easy kanji pair stacked vertically with animated strokes.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
 
-                if (prefs.surfaceChoice != SurfaceChoice.WIDGET) {
-                    OutlinedButton(
-                        onClick = { launchLiveWallpaperPicker(context) },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Open Live Wallpaper Picker")
-                    }
-                }
-
-                if (prefs.surfaceChoice != SurfaceChoice.WALLPAPER) {
-                    Text(
-                        text = "Widget tip: Long-press lock screen or home screen -> Widgets -> Shunkan.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                OutlinedButton(
+                    onClick = { launchLiveWallpaperPicker(context) },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Open Live Wallpaper Picker")
                 }
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -268,9 +263,7 @@ fun SettingsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable(enabled = prefs.surfaceChoice != SurfaceChoice.WIDGET) {
-                            onShowOnHomeScreenChange(!prefs.showOnHomeScreen)
-                        },
+                        .clickable { onShowOnHomeScreenChange(!prefs.showOnHomeScreen) },
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -280,7 +273,7 @@ fun SettingsScreen(
                             .padding(end = 12.dp)
                     ) {
                         Text(
-                            text = "Show on home screen (Wallpaper)",
+                            text = "Show on home screen",
                             style = MaterialTheme.typography.bodyLarge
                         )
                         Text(
@@ -291,8 +284,7 @@ fun SettingsScreen(
                     }
                     Switch(
                         checked = prefs.showOnHomeScreen,
-                        onCheckedChange = onShowOnHomeScreenChange,
-                        enabled = prefs.surfaceChoice != SurfaceChoice.WIDGET
+                        onCheckedChange = onShowOnHomeScreenChange
                     )
                 }
             }

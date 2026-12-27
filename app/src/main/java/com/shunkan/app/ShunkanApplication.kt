@@ -5,14 +5,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import com.shunkan.app.data.KanjiSeeder
-import com.shunkan.app.data.RefreshResult
 import com.shunkan.app.data.ShunkanRepository
 import com.shunkan.app.data.StrokeRepository
 import com.shunkan.app.data.UserPrefs
 import com.shunkan.app.data.mindmap.MindmapRepository
-import com.shunkan.app.data.local.KanjiDatabase
 import com.shunkan.app.receiver.UnlockRefreshReceiver
-import com.shunkan.app.widget.ShunkanWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,7 +19,7 @@ class ShunkanApplication : Application() {
 
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    val database: KanjiDatabase by lazy { KanjiDatabase.getInstance(this) }
+    val database by lazy { com.shunkan.app.data.local.KanjiDatabase.getInstance(this) }
     val userPrefs: UserPrefs by lazy { UserPrefs(this) }
     val kanjiSeeder: KanjiSeeder by lazy {
         KanjiSeeder(
@@ -47,7 +44,7 @@ class ShunkanApplication : Application() {
         super.onCreate()
 
         // Dynamically register SCREEN_OFF / SCREEN_ON / USER_PRESENT so SCREEN_OFF prepares the next
-        // kanji in the background while the screen is off.
+        // kanji pair in the background when the rotation timer has elapsed.
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
@@ -55,10 +52,10 @@ class ShunkanApplication : Application() {
         }
         registerReceiver(screenLifecycleReceiver, filter, Context.RECEIVER_EXPORTED)
 
-        // Never block the first frame: seed Room, preload KanjiVG stroke paths, and prepare initial card.
+        // Never block the first frame: seed Room, preload KanjiVG stroke paths, and prepare initial set.
         applicationScope.launch {
             runCatching { strokeRepository.ensureLoaded() }
-            runCatching { repository.ensureCurrentKanji() }
+            runCatching { repository.ensureActiveSetState() }
         }
     }
 
@@ -66,10 +63,7 @@ class ShunkanApplication : Application() {
         applicationScope.launch {
             runCatching {
                 if (!userPrefs.hasCompletedOnboarding()) return@launch
-                val result = repository.prepareNextKanji(markPreparedForWake = false)
-                if (result is RefreshResult.Updated) {
-                    ShunkanWidget.updateAll(this@ShunkanApplication)
-                }
+                repository.prepareNextKanji(markPreparedForWake = false)
             }
         }
     }

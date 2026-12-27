@@ -15,7 +15,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -29,7 +28,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.shunkan.app.data.SurfaceChoice
 import com.shunkan.app.domain.JlptLevel
 import com.shunkan.app.ui.components.JlptLevelMixEditor
 import com.shunkan.app.ui.launchLiveWallpaperPicker
@@ -39,10 +37,9 @@ fun OnboardingScreen(
     levelWeights: Map<JlptLevel, Int>,
     availableCounts: Map<JlptLevel, Int>,
     onLevelWeightsChange: (Map<JlptLevel, Int>) -> Unit,
-    onCompleteWithSurface: (SurfaceChoice) -> Unit
+    onComplete: () -> Unit
 ) {
     val context = LocalContext.current
-    var showWidgetGuide by remember { mutableStateOf(false) }
     var wallpaperLaunchFailed by remember { mutableStateOf(false) }
 
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { innerPadding ->
@@ -98,17 +95,12 @@ fun OnboardingScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "How lockscreen display works",
+                        text = "How it works",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Live Wallpaper (Primary): Works on all devices and prepares the next kanji on screen-off. Note: Android also renders live wallpaper behind home-screen icons.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "Lockscreen Widget (Android 14+): Appears where placed via the system widget picker and refreshes after unlock.",
+                        text = "Pick a balanced set of 12 kanji on the home screen. Shunkan shows one difficult and one easy kanji stacked vertically on your lockscreen live wallpaper, rotating on your timer inside that set until you switch sets manually.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -119,7 +111,7 @@ fun OnboardingScreen(
                 onClick = {
                     val launched = launchLiveWallpaperPicker(context)
                     wallpaperLaunchFailed = !launched
-                    onCompleteWithSurface(SurfaceChoice.WALLPAPER)
+                    onComplete()
                 },
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -135,52 +127,8 @@ fun OnboardingScreen(
                 )
             }
 
-            OutlinedButton(
-                onClick = { showWidgetGuide = !showWidgetGuide },
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Use Lockscreen Widget instead")
-            }
-
-            if (showWidgetGuide) {
-                Card(
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    ),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "Add Shunkan Widget (Android 14+)",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "1. Long-press your lock screen (or home screen) and tap Widgets.\n" +
-                                "2. Find Shunkan in the widget list.\n" +
-                                "3. Place the 2x2 flashcard widget.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Button(
-                            onClick = { onCompleteWithSurface(SurfaceChoice.WIDGET) },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Continue with Widget")
-                        }
-                    }
-                }
-            }
-
             TextButton(
-                onClick = { onCompleteWithSurface(SurfaceChoice.WALLPAPER) },
+                onClick = onComplete,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("Skip setup for now")

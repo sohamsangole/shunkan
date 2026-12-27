@@ -2,15 +2,14 @@ package com.shunkan.app.data
 
 import android.app.Application
 import android.content.Context
-import android.content.Intent
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.shunkan.app.data.local.KanjiDao
 import com.shunkan.app.data.local.KanjiDatabase
 import com.shunkan.app.data.local.entities.KanjiEntity
+import com.shunkan.app.domain.JlptLevel
 import com.shunkan.app.domain.KanjiSelector
-import com.shunkan.app.receiver.UnlockRefreshReceiver
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
@@ -20,8 +19,6 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -70,8 +67,9 @@ class ShunkanRepositoryAndReceiverTest {
     }
 
     @Test
-    fun refreshIfDueUpdatesCurrentKanjiAndRespects20SecondDebounce() = runTest {
-        var now = 100_000L
+    fun rotationRespectsConfiguredIntervalAndLoopsStrictlyInsideActiveSet() = runTest {
+        var now = 1_000_000L
+        userPrefs.setRotationInterval(RotationInterval.EVERY_30_MIN)
         val repository = ShunkanRepository(
             dao = dao,
             userPrefs = userPrefs,
@@ -80,109 +78,70 @@ class ShunkanRepositoryAndReceiverTest {
             timeProvider = { now }
         )
 
-        assertNull(repository.getCurrentKanji())
+        val initial = repository.ensureActiveSetState()!!
+        val initialSetId = initial.set.id
+        val pairCount = initial.set.pairs.size
+        assertEquals(6, pairCount)
 
+        // First call records timestamp and stays at index 0
         val first = repository.refreshIfDue()
         assertTrue(first is RefreshResult.Updated)
-        val firstId = (first as RefreshResult.Updated).kanji.kanji.id
-        assertEquals(firstId, userPrefs.currentKanjiId())
-        assertEquals(100_000L, repository.lastFetchTimestamp())
-        assertEquals(firstId, repository.getCurrentKanji()!!.kanji.id)
+        assertEquals(0, userPrefs.activePairIndex())
+        assertEquals(initialSetId, userPrefs.activeSetId())
 
-        // 19.999 seconds later -> debounced
-        now += 19_999L
-        val debounced = repository.refreshIfDue()
-        assertEquals(RefreshResult.Debounced, debounced)
-        assertEquals(firstId, userPrefs.currentKanjiId())
-        assertEquals(100_000L, repository.lastFetchTimestamp())
+        // 29m59s later -> still debounced (does NOT rotate)
+        now += RotationInterval.EVERY_30_MIN.durationMs - 1_000L
+        assertEquals(RefreshResult.Debounced, repository.prepareNextKanji())
+        assertEquals(0, userPrefs.activePairIndex())
 
-        // 20.000 seconds later -> updates to a new kanji
-        now += 1L
-        val second = repository.refreshIfDue()
+        // Exactly 30m later -> advances to pair 1 inside the SAME set
+        now += 1_000L
+        val second = repository.prepareNextKanji()
         assertTrue(second is RefreshResult.Updated)
-        val secondId = (second as RefreshResult.Updated).kanji.kanji.id
-        assertNotEquals(firstId, secondId)
-        assertEquals(secondId, userPrefs.currentKanjiId())
-        assertEquals(120_000L, repository.lastFetchTimestamp())
-        assertEquals(listOf(secondId, firstId), userPrefs.recentKanjiIds())
+        assertEquals(1, userPrefs.activePairIndex())
+        assertEquals(initialSetId, userPrefs.activeSetId())
+
+        // Advance through all remaining pairs -> loops back to pair 0 inside SAME set
+        repeat(pairCount - 1) {
+            now += RotationInterval.EVERY_30_MIN.durationMs
+            val next = repository.consumeWakeOrRefreshIfDue()
+            // First wake consumes prepared flag; trigger refreshIfDue to step explicitly.
+            if (next is RefreshResult.AlreadyPrepared) {
+                repository.refreshIfDue(force = true)
+            }
+        }
+        assertEquals(initialSetId, userPrefs.activeSetId())
+        assertEquals(0, userPrefs.activePairIndex())
     }
 
     @Test
-    fun unlockReceiverHandlesScreenOnAndUserPresentAndIgnoresOtherActions() = runTest {
-        var now = 500_000L
+    fun selectSetSwitchesActiveSetImmediatelyAndResetsPairIndexToZero() = runTest {
+        var now = 2_000_000L
         val repository = ShunkanRepository(
             dao = dao,
             userPrefs = userPrefs,
             seeder = seeder,
-            selector = KanjiSelector(dao, userPrefs, Random(9)),
+            selector = KanjiSelector(dao, userPrefs, Random(7)),
             timeProvider = { now }
         )
 
-        var updateCallbacks = 0
+        val sets = repository.setsForLevel(JlptLevel.N5)
+        assertTrue(sets.size >= 2)
 
-        val ignored = UnlockRefreshReceiver.handleRefresh(
-            action = Intent.ACTION_BATTERY_LOW,
-            repository = repository,
-            onUpdated = { updateCallbacks++ }
-        )
-        assertNull(ignored)
-        assertEquals(0, updateCallbacks)
+        val first = repository.selectSet(sets[0].id)!!
+        assertEquals(sets[0].id, first.set.id)
+        assertEquals(0, first.pairIndex)
 
-        // SCREEN_ON prepares/picks on cold wake when not preceded by SCREEN_OFF
-        val screenOnResult = UnlockRefreshReceiver.handleRefresh(
-            action = Intent.ACTION_SCREEN_ON,
-            repository = repository,
-            onUpdated = { updateCallbacks++ }
-        )
-        assertTrue(screenOnResult is RefreshResult.Updated)
-        assertEquals(1, updateCallbacks)
-        val id1 = userPrefs.currentKanjiId()
-        assertNotNull(id1)
+        // Advance within set 1
+        now += RotationInterval.EVERY_1_HOUR.durationMs
+        repository.refreshIfDue()
+        assertEquals(1, userPrefs.activePairIndex())
 
-        // USER_PRESENT immediately after SCREEN_ON is debounced and does not fire callback.
-        now += 5_000L
-        val userPresentDebounced = UnlockRefreshReceiver.handleRefresh(
-            action = Intent.ACTION_USER_PRESENT,
-            repository = repository,
-            onUpdated = { updateCallbacks++ }
-        )
-        assertEquals(RefreshResult.Debounced, userPresentDebounced)
-        assertEquals(1, updateCallbacks)
-        assertEquals(id1, userPrefs.currentKanjiId())
-
-        // SCREEN_OFF prepares the next kanji in the background even within 20s (after 1.5s cooldown)
-        now += 2_000L
-        val screenOffPrepared = UnlockRefreshReceiver.handleRefresh(
-            action = Intent.ACTION_SCREEN_OFF,
-            repository = repository,
-            onUpdated = { updateCallbacks++ }
-        )
-        assertTrue(screenOffPrepared is RefreshResult.Updated)
-        assertEquals(2, updateCallbacks)
-        val id2 = userPrefs.currentKanjiId()
-        assertNotEquals(id1, id2)
-
-        // Subsequent SCREEN_ON consumes the prepared kanji immediately without overwriting it
-        now += 1_000L
-        val screenOnConsumed = UnlockRefreshReceiver.handleRefresh(
-            action = Intent.ACTION_SCREEN_ON,
-            repository = repository,
-            onUpdated = { updateCallbacks++ }
-        )
-        assertEquals(RefreshResult.AlreadyPrepared, screenOnConsumed)
-        assertEquals(2, updateCallbacks)
-        assertEquals(id2, userPrefs.currentKanjiId())
-
-        // After 20s without SCREEN_OFF, USER_PRESENT refreshes and triggers callback.
-        now += 20_000L
-        val userPresentUpdated = UnlockRefreshReceiver.handleRefresh(
-            action = Intent.ACTION_USER_PRESENT,
-            repository = repository,
-            onUpdated = { updateCallbacks++ }
-        )
-        assertTrue(userPresentUpdated is RefreshResult.Updated)
-        assertEquals(3, updateCallbacks)
-        assertNotEquals(id2, userPrefs.currentKanjiId())
+        // Manually switch to set 2 -> resets index to 0 and changes set ID
+        val second = repository.selectSet(sets[1].id)!!
+        assertEquals(sets[1].id, second.set.id)
+        assertNotEquals(first.set.id, second.set.id)
+        assertEquals(0, userPrefs.activePairIndex())
     }
 
     @Test

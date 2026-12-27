@@ -23,11 +23,6 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.path
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -38,16 +33,22 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.shunkan.app.data.ActiveSetState
 import com.shunkan.app.data.AppAccentColor
 import com.shunkan.app.data.ShunkanRepository
 import com.shunkan.app.data.StrokeRepository
 import com.shunkan.app.data.local.KanjiDatabase
 import com.shunkan.app.data.local.entities.KanjiEntity
-import com.shunkan.app.data.local.entities.KanjiWithExamples
 import com.shunkan.app.data.mindmap.MindmapRepository
 import com.shunkan.app.domain.JlptLevel
 import com.shunkan.app.domain.KanjiSelector
+import com.shunkan.app.domain.KanjiSet
 import com.shunkan.app.ui.home.HomeScreen
 import com.shunkan.app.ui.mindmap.MindmapScreen
 import com.shunkan.app.ui.onboarding.OnboardingScreen
@@ -55,7 +56,6 @@ import com.shunkan.app.ui.practice.StrokePracticeScreen
 import com.shunkan.app.ui.quiz.ReadingQuizScreen
 import com.shunkan.app.ui.settings.SettingsScreen
 import com.shunkan.app.ui.theme.ShunkanTheme
-import com.shunkan.app.widget.ShunkanWidget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -76,7 +76,6 @@ private val MindmapNavIcon: ImageVector by lazy {
         viewportWidth = 24f,
         viewportHeight = 24f
     ).apply {
-        // Connector branches
         path(
             stroke = SolidColor(Color.Black),
             strokeLineWidth = 1.9f
@@ -88,7 +87,6 @@ private val MindmapNavIcon: ImageVector by lazy {
             moveTo(6.8f, 12f)
             lineTo(14.5f, 17.6f)
         }
-        // Root left square node
         path(fill = SolidColor(Color.Black)) {
             moveTo(3f, 9.5f)
             lineTo(7.5f, 9.5f)
@@ -96,7 +94,6 @@ private val MindmapNavIcon: ImageVector by lazy {
             lineTo(3f, 14.5f)
             close()
         }
-        // Three right leaf nodes
         path(fill = SolidColor(Color.Black)) {
             moveTo(14.5f, 4.2f)
             lineTo(20.5f, 4.2f)
@@ -138,8 +135,10 @@ class MainActivity : ComponentActivity() {
             val prefs = prefsState
             val scope = rememberCoroutineScope()
             var selectedTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
-            var currentKanji by remember { mutableStateOf<KanjiWithExamples?>(null) }
-            var currentStrokes by remember { mutableStateOf<List<String>>(emptyList()) }
+            var activeSetState by remember { mutableStateOf<ActiveSetState?>(null) }
+            var setsByLevel by remember { mutableStateOf<Map<JlptLevel, List<KanjiSet>>>(emptyMap()) }
+            var difficultStrokes by remember { mutableStateOf<List<String>>(emptyList()) }
+            var easyStrokes by remember { mutableStateOf<List<String>>(emptyList()) }
             var practiceKanji by remember { mutableStateOf<KanjiEntity?>(null) }
             var practiceStrokes by remember { mutableStateOf<List<String>>(emptyList()) }
             var readingKanji by remember { mutableStateOf<KanjiEntity?>(null) }
@@ -157,7 +156,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(prefs?.currentKanjiId, prefs?.isSeeded, prefs?.levelWeights, retryTrigger) {
+            LaunchedEffect(
+                prefs?.activeSetId,
+                prefs?.activePairIndex,
+                prefs?.currentKanjiId,
+                prefs?.isSeeded,
+                prefs?.levelWeights,
+                retryTrigger
+            ) {
                 val activePrefs = prefs ?: return@LaunchedEffect
                 isSeeding = !activePrefs.isSeeded
                 seedError = null
@@ -166,6 +172,7 @@ class MainActivity : ComponentActivity() {
                     .filterValues { it > 0 }
                     .keys
                     .ifEmpty { activePrefs.levelWeights.keys }
+                    .sortedBy { it.ordinal }
 
                 val loaded = withContext(Dispatchers.IO) {
                     runCatching {
@@ -173,29 +180,30 @@ class MainActivity : ComponentActivity() {
                             val counts = repository.availableLevelCounts()
                             withContext(Dispatchers.Main) { availableCounts = counts }
                         }
-                        var kanji = repository.ensureCurrentKanji()
-                        if (kanji != null && JlptLevel.fromString(kanji.kanji.jlpt) !in activeLevels) {
-                            repository.refreshIfDue(force = true)
-                            ShunkanWidget.updateAll(applicationContext)
-                            kanji = repository.ensureCurrentKanji()
-                        }
-                        val strokes = kanji?.let { strokeRepository.strokesFor(it.kanji.character) }.orEmpty()
-                        kanji to strokes
+                        val grouped = repository.setsForSelectedLevels(activeLevels)
+                        val state = repository.ensureActiveSetState(activeLevels)
+                        val diffStrokes = state?.let { strokeRepository.strokesFor(it.pair.difficult.character) }.orEmpty()
+                        val easyStr = state?.let { strokeRepository.strokesFor(it.pair.easy.character) }.orEmpty()
+                        Triple(grouped, state, diffStrokes to easyStr)
                     }.onFailure {
                         seedError = it.message ?: "Unknown seeding error"
                     }.getOrNull()
                 }
-                currentKanji = loaded?.first
-                currentStrokes = loaded?.second.orEmpty()
 
+                setsByLevel = loaded?.first.orEmpty()
+                activeSetState = loaded?.second
+                difficultStrokes = loaded?.third?.first.orEmpty()
+                easyStrokes = loaded?.third?.second.orEmpty()
+
+                val activeDifficult = loaded?.second?.pair?.difficult
                 val pKanji = practiceKanji
-                if ((pKanji == null || JlptLevel.fromString(pKanji.jlpt) !in activeLevels) && loaded?.first != null) {
-                    practiceKanji = loaded.first!!.kanji
-                    practiceStrokes = loaded.second
+                if ((pKanji == null || JlptLevel.fromString(pKanji.jlpt) !in activeLevels) && activeDifficult != null) {
+                    practiceKanji = activeDifficult
+                    practiceStrokes = loaded.third.first
                 }
                 val rKanji = readingKanji
-                if ((rKanji == null || JlptLevel.fromString(rKanji.jlpt) !in activeLevels) && loaded?.first != null) {
-                    readingKanji = loaded.first!!.kanji
+                if ((rKanji == null || JlptLevel.fromString(rKanji.jlpt) !in activeLevels) && activeDifficult != null) {
+                    readingKanji = activeDifficult
                 }
                 isSeeding = false
             }
@@ -218,23 +226,19 @@ class MainActivity : ComponentActivity() {
                             onLevelWeightsChange = { updatedWeights ->
                                 scope.launch(Dispatchers.IO) {
                                     repository.userPrefs.setLevelWeights(updatedWeights)
-                                    repository.refreshIfDue(force = true)
-                                    ShunkanWidget.updateAll(applicationContext)
+                                    repository.ensureActiveSetState()
                                 }
                             },
-                            onCompleteWithSurface = { surface ->
+                            onComplete = {
                                 scope.launch(Dispatchers.IO) {
-                                    repository.userPrefs.setSurfaceChoice(surface)
                                     repository.userPrefs.setHasCompletedOnboarding(true)
-                                    repository.refreshIfDue(force = true)
-                                    ShunkanWidget.updateAll(applicationContext)
+                                    repository.ensureActiveSetState()
                                 }
                             }
                         )
                     }
 
                     else -> {
-                        // Tab-scoped Mindmap level & radical selection; resets when primary study level changes in Settings.
                         var mindmapLevel by rememberSaveable(prefs.jlptLevel) {
                             mutableStateOf(prefs.jlptLevel)
                         }
@@ -265,9 +269,9 @@ class MainActivity : ComponentActivity() {
                                     NavigationBarItem(
                                         selected = selectedTab == MainTab.PRACTICE,
                                         onClick = {
-                                            if (practiceKanji == null && currentKanji != null) {
-                                                practiceKanji = currentKanji!!.kanji
-                                                practiceStrokes = currentStrokes
+                                            if (practiceKanji == null && activeSetState != null) {
+                                                practiceKanji = activeSetState!!.pair.difficult
+                                                practiceStrokes = difficultStrokes
                                             }
                                             selectedTab = MainTab.PRACTICE
                                         },
@@ -285,8 +289,8 @@ class MainActivity : ComponentActivity() {
                                     NavigationBarItem(
                                         selected = selectedTab == MainTab.READING,
                                         onClick = {
-                                            if (readingKanji == null && currentKanji != null) {
-                                                readingKanji = currentKanji!!.kanji
+                                            if (readingKanji == null && activeSetState != null) {
+                                                readingKanji = activeSetState!!.pair.difficult
                                             }
                                             selectedTab = MainTab.READING
                                         },
@@ -314,29 +318,33 @@ class MainActivity : ComponentActivity() {
                                 when (selectedTab) {
                                     MainTab.HOME -> HomeScreen(
                                         prefs = prefs,
-                                        currentKanji = currentKanji,
-                                        strokeData = currentStrokes,
+                                        activeSetState = activeSetState,
+                                        difficultStrokes = difficultStrokes,
+                                        easyStrokes = easyStrokes,
+                                        setsByLevel = setsByLevel,
                                         isSeeding = isSeeding,
                                         seedError = seedError,
-                                        onOpenPractice = {
-                                            currentKanji?.let {
-                                                practiceKanji = it.kanji
-                                                practiceStrokes = currentStrokes
-                                            }
-                                            selectedTab = MainTab.PRACTICE
-                                        },
-                                        onManualRefresh = {
+                                        onSelectSet = { setId ->
                                             scope.launch(Dispatchers.IO) {
-                                                repository.refreshIfDue(force = true)
-                                                ShunkanWidget.updateAll(applicationContext)
+                                                repository.selectSet(setId)
                                             }
+                                        },
+                                        onOpenPractice = { targetKanji ->
+                                            val strokes = if (targetKanji.id == activeSetState?.pair?.easy?.id) {
+                                                easyStrokes
+                                            } else {
+                                                difficultStrokes
+                                            }
+                                            practiceKanji = targetKanji
+                                            practiceStrokes = strokes
+                                            selectedTab = MainTab.PRACTICE
                                         },
                                         onRetrySeed = { retryTrigger++ }
                                     )
 
                                     MainTab.PRACTICE -> StrokePracticeScreen(
-                                        kanji = practiceKanji ?: currentKanji?.kanji,
-                                        strokeData = if (practiceKanji != null) practiceStrokes else currentStrokes,
+                                        kanji = practiceKanji ?: activeSetState?.pair?.difficult,
+                                        strokeData = if (practiceKanji != null) practiceStrokes else difficultStrokes,
                                         streak = prefs.practiceStreak,
                                         onStreakChange = { updatedStreak ->
                                             scope.launch(Dispatchers.IO) {
@@ -367,7 +375,7 @@ class MainActivity : ComponentActivity() {
                                     )
 
                                     MainTab.READING -> ReadingQuizScreen(
-                                        kanji = readingKanji ?: currentKanji?.kanji,
+                                        kanji = readingKanji ?: activeSetState?.pair?.difficult,
                                         streak = prefs.readingStreak,
                                         onStreakChange = { updatedStreak ->
                                             scope.launch(Dispatchers.IO) {
@@ -392,9 +400,9 @@ class MainActivity : ComponentActivity() {
                                                 repository.userPrefs.setLevelWeights(updatedWeights)
                                             }
                                         },
-                                        onSurfaceChoiceChange = { choice ->
+                                        onRotationIntervalChange = { interval ->
                                             scope.launch(Dispatchers.IO) {
-                                                repository.userPrefs.setSurfaceChoice(choice)
+                                                repository.userPrefs.setRotationInterval(interval)
                                             }
                                         },
                                         onShowOnHomeScreenChange = { show ->

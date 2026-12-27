@@ -7,7 +7,10 @@ import com.shunkan.app.data.local.KanjiDatabase
 import com.shunkan.app.data.local.entities.KanjiEntity
 import com.shunkan.app.data.local.entities.KanjiWithExamples
 import com.shunkan.app.domain.JlptLevel
+import com.shunkan.app.domain.KanjiPair
 import com.shunkan.app.domain.KanjiSelector
+import com.shunkan.app.domain.KanjiSet
+import com.shunkan.app.domain.KanjiSetBuilder
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -18,6 +21,12 @@ sealed interface RefreshResult {
     data object Debounced : RefreshResult
     data object EmptyPool : RefreshResult
 }
+
+data class ActiveSetState(
+    val set: KanjiSet,
+    val pairIndex: Int,
+    val pair: KanjiPair
+)
 
 class ShunkanRepository(
     private val dao: KanjiDao,
@@ -32,6 +41,65 @@ class ShunkanRepository(
 
     suspend fun ensureSeeded(): Boolean = seeder.seedIfNeeded()
 
+    suspend fun selectedLevels(): List<JlptLevel> {
+        val weights = userPrefs.levelWeights()
+        val active = weights.filterValues { it > 0 }.keys
+        return (if (active.isNotEmpty()) active else weights.keys)
+            .sortedBy { it.ordinal }
+    }
+
+    suspend fun setsForLevel(level: JlptLevel): List<KanjiSet> {
+        ensureSeeded()
+        val pool = dao.byJlpt(level)
+        return KanjiSetBuilder.buildSetsForLevel(level, pool)
+    }
+
+    suspend fun setsForSelectedLevels(levels: List<JlptLevel>? = null): Map<JlptLevel, List<KanjiSet>> {
+        ensureSeeded()
+        val targetLevels = (levels ?: selectedLevels()).sortedBy { it.ordinal }
+        val result = LinkedHashMap<JlptLevel, List<KanjiSet>>()
+        for (level in targetLevels) {
+            val sets = KanjiSetBuilder.buildSetsForLevel(level, dao.byJlpt(level))
+            if (sets.isNotEmpty()) {
+                result[level] = sets
+            }
+        }
+        return result
+    }
+
+    suspend fun ensureActiveSetState(levels: List<JlptLevel>? = null): ActiveSetState? {
+        val grouped = setsForSelectedLevels(levels)
+        val allSets = grouped.values.flatten()
+        if (allSets.isEmpty()) return null
+
+        val savedSetId = userPrefs.activeSetId()
+        val activeSet = allSets.firstOrNull { it.id == savedSetId } ?: allSets.first()
+        val savedIndex = userPrefs.activePairIndex()
+        val pairIndex = if (activeSet.id == savedSetId && activeSet.pairs.isNotEmpty()) {
+            savedIndex.coerceIn(0, activeSet.pairs.lastIndex)
+        } else {
+            0
+        }
+        val pair = activeSet.pairs[pairIndex]
+
+        if (savedSetId != activeSet.id || savedIndex != pairIndex || userPrefs.currentKanjiId() != pair.difficult.id) {
+            userPrefs.setActiveSetAndPair(activeSet.id, pairIndex, pair.difficult.id)
+        }
+
+        return ActiveSetState(set = activeSet, pairIndex = pairIndex, pair = pair)
+    }
+
+    suspend fun selectSet(setId: String): ActiveSetState? = refreshMutex.withLock {
+        val grouped = setsForSelectedLevels()
+        val targetSet = grouped.values.flatten().firstOrNull { it.id == setId } ?: return@withLock null
+        val firstPair = targetSet.pairs.firstOrNull() ?: return@withLock null
+        val now = timeProvider()
+        userPrefs.setActiveSetAndPair(targetSet.id, 0, firstPair.difficult.id)
+        userPrefs.setLastFetchTimestamp(now)
+        userPrefs.setPreparedForNextWake(false)
+        ActiveSetState(set = targetSet, pairIndex = 0, pair = firstPair)
+    }
+
     suspend fun getCurrentKanji(): KanjiWithExamples? {
         val currentId = userPrefs.currentKanjiId() ?: return null
         return dao.withExamples(currentId)
@@ -39,13 +107,19 @@ class ShunkanRepository(
 
     suspend fun ensureCurrentKanji(): KanjiWithExamples? {
         ensureSeeded()
-        val existing = getCurrentKanji()
-        if (existing != null) return existing
-        return pickAndStoreCurrentKanji()
+        val state = ensureActiveSetState() ?: return null
+        return dao.withExamples(state.pair.difficult.id)
     }
 
     suspend fun pickAndStoreCurrentKanji(): KanjiWithExamples? {
         ensureSeeded()
+        val state = ensureActiveSetState()
+        if (state != null && state.set.pairs.isNotEmpty()) {
+            val nextIndex = (state.pairIndex + 1) % state.set.pairs.size
+            val nextPair = state.set.pairs[nextIndex]
+            userPrefs.setActiveSetAndPair(state.set.id, nextIndex, nextPair.difficult.id)
+            return dao.withExamples(nextPair.difficult.id)
+        }
         val picked = selector.pickNext() ?: return null
         userPrefs.setCurrentKanjiId(picked.kanji.id)
         userPrefs.pushRecentKanjiId(picked.kanji.id)
@@ -72,63 +146,81 @@ class ShunkanRepository(
     }
 
     /**
-     * Picks and stores the next kanji in the background (e.g. on SCREEN_OFF or when closing the app)
-     * so waking/opening is instantaneous.
+     * Advances to the next (Difficult, Easy) pair inside the active set if the configured
+     * time-based rotation interval has elapsed.
      */
     suspend fun prepareNextKanji(
-        minIntervalMs: Long = BACKGROUND_PREPARE_COOLDOWN_MS,
+        minIntervalMs: Long? = null,
         markPreparedForWake: Boolean = true
     ): RefreshResult = refreshMutex.withLock {
+        val intervalMs = minIntervalMs ?: userPrefs.rotationInterval().durationMs
         val now = timeProvider()
         val last = userPrefs.lastFetchTimestamp()
-        if (last > 0L && now >= last && (now - last) < minIntervalMs) {
+        if (last > 0L && now >= last && (now - last) < intervalMs) {
             return@withLock RefreshResult.Debounced
         }
 
-        val picked = pickAndStoreCurrentKanji() ?: return@withLock RefreshResult.EmptyPool
+        val state = ensureActiveSetState() ?: return@withLock RefreshResult.EmptyPool
+        val nextIndex = if (last == 0L) state.pairIndex else (state.pairIndex + 1) % state.set.pairs.size
+        val nextPair = state.set.pairs[nextIndex]
+        userPrefs.setActiveSetAndPair(state.set.id, nextIndex, nextPair.difficult.id)
         userPrefs.setLastFetchTimestamp(now)
         userPrefs.setPreparedForNextWake(markPreparedForWake)
-        RefreshResult.Updated(picked)
+        val withExamples = dao.withExamples(nextPair.difficult.id)
+            ?: return@withLock RefreshResult.EmptyPool
+        RefreshResult.Updated(withExamples)
     }
 
     /**
-     * Handles wake/unlock events: if a card was already prepared on SCREEN_OFF or app close,
-     * consumes the prepared flag without replacing the card; otherwise refreshes if due.
+     * Handles wake/unlock events: if a pair was already prepared, consumes the flag;
+     * otherwise advances only if the configured rotation interval has elapsed.
      */
     suspend fun consumeWakeOrRefreshIfDue(
-        minIntervalMs: Long = DEBOUNCE_INTERVAL_MS
+        minIntervalMs: Long? = null
     ): RefreshResult = refreshMutex.withLock {
         if (userPrefs.isPreparedForNextWake()) {
             userPrefs.setPreparedForNextWake(false)
             return@withLock RefreshResult.AlreadyPrepared
         }
 
+        val intervalMs = minIntervalMs ?: userPrefs.rotationInterval().durationMs
         val now = timeProvider()
         val last = userPrefs.lastFetchTimestamp()
-        if (last > 0L && now >= last && (now - last) < minIntervalMs) {
+        if (last > 0L && now >= last && (now - last) < intervalMs) {
             return@withLock RefreshResult.Debounced
         }
 
-        val picked = pickAndStoreCurrentKanji() ?: return@withLock RefreshResult.EmptyPool
+        val state = ensureActiveSetState() ?: return@withLock RefreshResult.EmptyPool
+        val nextIndex = if (last == 0L) state.pairIndex else (state.pairIndex + 1) % state.set.pairs.size
+        val nextPair = state.set.pairs[nextIndex]
+        userPrefs.setActiveSetAndPair(state.set.id, nextIndex, nextPair.difficult.id)
         userPrefs.setLastFetchTimestamp(now)
         userPrefs.setPreparedForNextWake(false)
-        RefreshResult.Updated(picked)
+        val withExamples = dao.withExamples(nextPair.difficult.id)
+            ?: return@withLock RefreshResult.EmptyPool
+        RefreshResult.Updated(withExamples)
     }
 
     suspend fun refreshIfDue(
-        minIntervalMs: Long = DEBOUNCE_INTERVAL_MS,
+        minIntervalMs: Long? = null,
         force: Boolean = false
     ): RefreshResult = refreshMutex.withLock {
+        val intervalMs = minIntervalMs ?: userPrefs.rotationInterval().durationMs
         val now = timeProvider()
         val last = userPrefs.lastFetchTimestamp()
-        if (!force && last > 0L && now >= last && (now - last) < minIntervalMs) {
+        if (!force && last > 0L && now >= last && (now - last) < intervalMs) {
             return@withLock RefreshResult.Debounced
         }
 
-        val picked = pickAndStoreCurrentKanji() ?: return@withLock RefreshResult.EmptyPool
+        val state = ensureActiveSetState() ?: return@withLock RefreshResult.EmptyPool
+        val nextIndex = if (last == 0L) state.pairIndex else (state.pairIndex + 1) % state.set.pairs.size
+        val nextPair = state.set.pairs[nextIndex]
+        userPrefs.setActiveSetAndPair(state.set.id, nextIndex, nextPair.difficult.id)
         userPrefs.setLastFetchTimestamp(now)
         userPrefs.setPreparedForNextWake(false)
-        RefreshResult.Updated(picked)
+        val withExamples = dao.withExamples(nextPair.difficult.id)
+            ?: return@withLock RefreshResult.EmptyPool
+        RefreshResult.Updated(withExamples)
     }
 
     suspend fun totalKanjiCount(): Int = dao.count()
@@ -144,9 +236,6 @@ class ShunkanRepository(
     }
 
     companion object {
-        const val DEBOUNCE_INTERVAL_MS = 20_000L
-        const val BACKGROUND_PREPARE_COOLDOWN_MS = 1_500L
-
         fun from(context: Context): ShunkanRepository {
             val app = context.applicationContext as? ShunkanApplication
             if (app != null) return app.repository

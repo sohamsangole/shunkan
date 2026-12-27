@@ -20,14 +20,14 @@ import kotlinx.serialization.json.Json
 
 private val Context.shunkanDataStore: DataStore<Preferences> by preferencesDataStore(name = "shunkan_prefs")
 
-enum class SurfaceChoice(val prefValue: String, val label: String) {
-    WALLPAPER("wallpaper", "Live Wallpaper"),
-    WIDGET("widget", "Lockscreen Widget"),
-    BOTH("both", "Both");
+enum class RotationInterval(val prefValue: String, val label: String, val durationMs: Long) {
+    EVERY_30_MIN("30m", "30 min", 30 * 60_000L),
+    EVERY_1_HOUR("1h", "1 hour", 60 * 60_000L),
+    EVERY_2_HOURS("2h", "2 hours", 2 * 60 * 60_000L);
 
     companion object {
-        fun fromString(value: String?): SurfaceChoice =
-            entries.firstOrNull { it.prefValue.equals(value, ignoreCase = true) } ?: WALLPAPER
+        fun fromString(value: String?): RotationInterval =
+            entries.firstOrNull { it.prefValue.equals(value, ignoreCase = true) } ?: EVERY_1_HOUR
     }
 }
 
@@ -54,10 +54,12 @@ enum class AppAccentColor(
 data class UserPreferencesState(
     val isSeeded: Boolean = false,
     val currentKanjiId: String? = null,
+    val activeSetId: String? = null,
+    val activePairIndex: Int = 0,
     val jlptLevel: JlptLevel = JlptLevel.N5,
     val levelWeights: Map<JlptLevel, Int> = mapOf(JlptLevel.N5 to 100),
     val reviewRatio: Double = UserPrefs.DEFAULT_REVIEW_RATIO,
-    val surfaceChoice: SurfaceChoice = SurfaceChoice.WALLPAPER,
+    val rotationInterval: RotationInterval = RotationInterval.EVERY_1_HOUR,
     val showOnHomeScreen: Boolean = false,
     val darkMode: Boolean = true,
     val primaryColor: AppAccentColor = AppAccentColor.SAGE,
@@ -75,10 +77,12 @@ class UserPrefs(private val dataStore: DataStore<Preferences>) {
     private object Keys {
         val IS_SEEDED = booleanPreferencesKey("is_seeded")
         val CURRENT_KANJI_ID = stringPreferencesKey("current_kanji_id")
+        val ACTIVE_SET_ID = stringPreferencesKey("active_set_id")
+        val ACTIVE_PAIR_INDEX = intPreferencesKey("active_pair_index")
         val JLPT_LEVEL = stringPreferencesKey("jlpt_level")
         val JLPT_LEVEL_WEIGHTS = stringPreferencesKey("jlpt_level_weights")
         val REVIEW_RATIO = doublePreferencesKey("review_ratio")
-        val SURFACE_CHOICE = stringPreferencesKey("surface_choice")
+        val ROTATION_INTERVAL = stringPreferencesKey("rotation_interval")
         val SHOW_ON_HOME_SCREEN = booleanPreferencesKey("show_on_home_screen")
         val DARK_MODE = booleanPreferencesKey("dark_mode")
         val PRIMARY_COLOR = stringPreferencesKey("primary_color")
@@ -98,10 +102,12 @@ class UserPrefs(private val dataStore: DataStore<Preferences>) {
         UserPreferencesState(
             isSeeded = prefs[Keys.IS_SEEDED] ?: false,
             currentKanjiId = prefs[Keys.CURRENT_KANJI_ID],
+            activeSetId = prefs[Keys.ACTIVE_SET_ID],
+            activePairIndex = (prefs[Keys.ACTIVE_PAIR_INDEX] ?: 0).coerceAtLeast(0),
             jlptLevel = primaryLevel,
             levelWeights = weights,
             reviewRatio = (prefs[Keys.REVIEW_RATIO] ?: DEFAULT_REVIEW_RATIO).coerceIn(0.10, 0.40),
-            surfaceChoice = SurfaceChoice.fromString(prefs[Keys.SURFACE_CHOICE]),
+            rotationInterval = RotationInterval.fromString(prefs[Keys.ROTATION_INTERVAL]),
             showOnHomeScreen = prefs[Keys.SHOW_ON_HOME_SCREEN] ?: false,
             darkMode = prefs[Keys.DARK_MODE] ?: true,
             primaryColor = AppAccentColor.fromString(prefs[Keys.PRIMARY_COLOR]),
@@ -159,11 +165,33 @@ class UserPrefs(private val dataStore: DataStore<Preferences>) {
         dataStore.edit { it[Keys.REVIEW_RATIO] = ratio.coerceIn(0.10, 0.40) }
     }
 
-    suspend fun surfaceChoice(): SurfaceChoice =
-        dataStore.data.map { SurfaceChoice.fromString(it[Keys.SURFACE_CHOICE]) }.first()
+    suspend fun activeSetId(): String? =
+        dataStore.data.map { it[Keys.ACTIVE_SET_ID] }.first()
 
-    suspend fun setSurfaceChoice(choice: SurfaceChoice) {
-        dataStore.edit { it[Keys.SURFACE_CHOICE] = choice.prefValue }
+    suspend fun setActiveSetId(setId: String) {
+        dataStore.edit { it[Keys.ACTIVE_SET_ID] = setId }
+    }
+
+    suspend fun activePairIndex(): Int =
+        dataStore.data.map { (it[Keys.ACTIVE_PAIR_INDEX] ?: 0).coerceAtLeast(0) }.first()
+
+    suspend fun setActivePairIndex(index: Int) {
+        dataStore.edit { it[Keys.ACTIVE_PAIR_INDEX] = index.coerceAtLeast(0) }
+    }
+
+    suspend fun setActiveSetAndPair(setId: String, pairIndex: Int, currentKanjiId: String) {
+        dataStore.edit { prefs ->
+            prefs[Keys.ACTIVE_SET_ID] = setId
+            prefs[Keys.ACTIVE_PAIR_INDEX] = pairIndex.coerceAtLeast(0)
+            prefs[Keys.CURRENT_KANJI_ID] = currentKanjiId
+        }
+    }
+
+    suspend fun rotationInterval(): RotationInterval =
+        dataStore.data.map { RotationInterval.fromString(it[Keys.ROTATION_INTERVAL]) }.first()
+
+    suspend fun setRotationInterval(interval: RotationInterval) {
+        dataStore.edit { it[Keys.ROTATION_INTERVAL] = interval.prefValue }
     }
 
     suspend fun showOnHomeScreen(): Boolean =

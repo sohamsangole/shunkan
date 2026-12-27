@@ -20,12 +20,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -35,10 +35,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,25 +43,29 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.shunkan.app.data.ActiveSetState
 import com.shunkan.app.data.UserPreferencesState
 import com.shunkan.app.data.displayMeanings
 import com.shunkan.app.data.displayReadings
-import com.shunkan.app.data.local.entities.KanjiWithExamples
-import com.shunkan.app.ui.components.AnimatedKanjiStrokes
+import com.shunkan.app.data.local.entities.KanjiEntity
+import com.shunkan.app.domain.JlptLevel
+import com.shunkan.app.domain.KanjiSet
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     prefs: UserPreferencesState,
-    currentKanji: KanjiWithExamples?,
-    strokeData: List<String>,
+    activeSetState: ActiveSetState?,
+    difficultStrokes: List<String>,
+    easyStrokes: List<String>,
+    setsByLevel: Map<JlptLevel, List<KanjiSet>>,
     isSeeding: Boolean,
     seedError: String?,
-    onOpenPractice: () -> Unit,
-    onManualRefresh: () -> Unit,
+    onSelectSet: (String) -> Unit,
+    onOpenPractice: (KanjiEntity) -> Unit,
     onRetrySeed: () -> Unit
 ) {
-    var replayTrigger by remember(currentKanji?.kanji?.id) { mutableIntStateOf(0) }
+    val activePair = activeSetState?.pair
     val primary = MaterialTheme.colorScheme.primary
 
     Scaffold(
@@ -86,25 +86,19 @@ fun HomeScreen(
                             fontWeight = FontWeight.SemiBold,
                             letterSpacing = (-0.3).sp
                         )
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer
-                        ) {
-                            val activeMixBadge = if (prefs.levelWeights.size <= 1) {
-                                prefs.jlptLevel.displayName
-                            } else {
-                                prefs.levelWeights.entries
-                                    .filter { it.value > 0 }
-                                    .joinToString(" · ") { "${it.key.displayName} ${it.value}%" }
-                                    .ifEmpty { prefs.jlptLevel.displayName }
+                        if (activeSetState != null) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer
+                            ) {
+                                Text(
+                                    text = "${activeSetState.set.level.displayName} · ${activeSetState.set.title}",
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
                             }
-                            Text(
-                                text = activeMixBadge,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
                         }
                     }
                 }
@@ -119,7 +113,7 @@ fun HomeScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Centered Lockscreen Flashcard Preview (OLED black)
+            // Centered Vertical 2-Kanji Lockscreen Preview (Difficult on top, Easy on bottom)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -130,10 +124,7 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.outline,
                         shape = RoundedCornerShape(28.dp)
                     )
-                    .clickable(enabled = currentKanji != null && strokeData.isNotEmpty()) {
-                        replayTrigger++
-                    }
-                    .padding(horizontal = 24.dp, vertical = 36.dp),
+                    .padding(horizontal = 24.dp, vertical = 28.dp),
                 contentAlignment = Alignment.Center
             ) {
                 when {
@@ -160,7 +151,7 @@ fun HomeScreen(
                         }
                     }
 
-                    currentKanji == null || isSeeding -> {
+                    activePair == null || isSeeding -> {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -178,141 +169,229 @@ fun HomeScreen(
                     }
 
                     else -> {
-                        val kanji = currentKanji.kanji
                         Column(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(18.dp)
                         ) {
-                            Box(
-                                modifier = Modifier.size(200.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                AnimatedKanjiStrokes(
-                                    character = kanji.character,
-                                    strokeData = strokeData,
-                                    modifier = Modifier.fillMaxSize(),
-                                    strokeColor = Color.White,
-                                    guideColor = Color(0xFF222226),
-                                    numberColor = primary,
-                                    animate = true,
-                                    loop = true,
-                                    replayTrigger = replayTrigger
+                            KanjiPairBlock(kanji = activePair.difficult)
+
+                            if (activePair.easy.id != activePair.difficult.id) {
+                                HorizontalDivider(
+                                    color = Color(0xFF222226),
+                                    modifier = Modifier.fillMaxWidth(0.45f)
                                 )
+
+                                KanjiPairBlock(kanji = activePair.easy)
                             }
-
-                            val readings = kanji.displayReadings()
-                            if (readings.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(14.dp))
-                                Text(
-                                    text = readings,
-                                    color = Color(0xFFB4B4BC),
-                                    fontSize = 21.sp,
-                                    fontWeight = FontWeight.Normal,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(6.dp))
-
-                            Text(
-                                text = kanji.displayMeanings(),
-                                color = Color(0xFFF4F4F5),
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Medium,
-                                textAlign = TextAlign.Center
-                            )
                         }
                     }
                 }
             }
 
-            // Primary actions
+            // Primary action: practice strokes for the active pair
+            if (activePair != null && !isSeeding) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Button(
+                        onClick = { onOpenPractice(activePair.difficult) },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = null,
+                            modifier = Modifier
+                                .padding(end = 6.dp)
+                                .size(18.dp)
+                        )
+                        Text("Practice ${activePair.difficult.character}")
+                    }
+
+                    if (activePair.easy.id != activePair.difficult.id) {
+                        OutlinedButton(
+                            onClick = { onOpenPractice(activePair.easy) },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .padding(end = 6.dp)
+                                    .size(18.dp)
+                            )
+                            Text("Practice ${activePair.easy.character}")
+                        }
+                    }
+                }
+            }
+
+            // Kanji Sets grouped by selected JLPT level(s)
+            if (setsByLevel.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Kanji Sets",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Rotates every ${prefs.rotationInterval.label}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    setsByLevel.forEach { (level, sets) ->
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = level.displayName,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = primary,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(start = 4.dp)
+                            )
+
+                            sets.forEach { set ->
+                                val isActive = activeSetState?.set?.id == set.id
+                                KanjiSetCard(
+                                    set = set,
+                                    isActive = isActive,
+                                    onClick = { onSelectSet(set.id) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+    }
+}
+
+@Composable
+private fun KanjiPairBlock(kanji: KanjiEntity) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = kanji.character,
+            color = Color.White,
+            fontSize = 104.sp,
+            fontWeight = FontWeight.Normal,
+            textAlign = TextAlign.Center
+        )
+
+        val readings = kanji.displayReadings()
+        if (readings.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = readings,
+                color = Color(0xFFB4B4BC),
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Normal,
+                textAlign = TextAlign.Center
+            )
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        Text(
+            text = kanji.displayMeanings(),
+            color = Color(0xFFF4F4F5),
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+private fun KanjiSetCard(
+    set: KanjiSet,
+    isActive: Boolean,
+    onClick: () -> Unit
+) {
+    val borderColor = if (isActive) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.outlineVariant
+    }
+    val containerColor = if (isActive) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = containerColor),
+        border = BorderStroke(if (isActive) 1.5.dp else 1.dp, borderColor),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Button(
-                    onClick = onOpenPractice,
-                    enabled = currentKanji != null && !isSeeding,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Edit,
-                        contentDescription = null,
-                        modifier = Modifier
-                            .padding(end = 6.dp)
-                            .size(18.dp)
-                    )
-                    Text("Practice")
-                }
-
-                OutlinedButton(
-                    onClick = onManualRefresh,
-                    enabled = currentKanji != null && !isSeeding,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Refresh,
-                        contentDescription = null,
-                        modifier = Modifier
-                            .padding(end = 6.dp)
-                            .size(18.dp)
-                    )
-                    Text("Next Card")
-                }
-            }
-
-            // Compound Vocabulary
-            if (currentKanji != null && currentKanji.examples.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "${set.level.displayName} · ${set.title}",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (isActive) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.primary
+                    ) {
+                        Text(
+                            text = "Active",
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                } else {
                     Text(
-                        text = "Vocabulary",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
+                        text = "${set.kanjiCount} kanji",
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-
-                    currentKanji.examples.forEach { example ->
-                        Card(
-                            shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            ),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = example.word,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                    Text(
-                                        text = example.reading,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Text(
-                                    text = example.meaning,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.End
-                                )
-                            }
-                        }
-                    }
                 }
             }
+
+            // Preview of all kanji in the set (difficult & easy pairs)
+            val previewText = set.allKanji.joinToString("  ") { it.character }
+            Text(
+                text = previewText,
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (isActive) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                letterSpacing = 1.sp
+            )
         }
     }
 }

@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import com.shunkan.app.data.RefreshResult
 import com.shunkan.app.data.ShunkanRepository
-import com.shunkan.app.widget.ShunkanWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -21,8 +20,7 @@ class UnlockRefreshReceiver : BroadcastReceiver() {
             try {
                 handleRefresh(
                     action = action,
-                    repository = ShunkanRepository.from(context),
-                    onUpdated = { widgetUpdater(context) }
+                    repository = ShunkanRepository.from(context)
                 )
             } finally {
                 pending.finish()
@@ -36,9 +34,6 @@ class UnlockRefreshReceiver : BroadcastReceiver() {
             Intent.ACTION_SCREEN_ON,
             Intent.ACTION_USER_PRESENT
         )
-
-        @Volatile
-        var widgetUpdater: suspend (Context) -> Unit = { ctx -> ShunkanWidget.updateAll(ctx) }
 
         internal suspend fun handleRefresh(
             action: String?,
